@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Minecraft V7.4 Keyboard Support</title>
+<style>
+* { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; -webkit-tap-highlight-color: rgba(0,0,0,0); }
+body { margin: 0; overflow: hidden; background: #87ceeb; font-family: monospace; position: fixed; width: 100%; height: 100%; }
+#ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 100; }
+#crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 20px; height: 20px; pointer-events: none; }
+#crosshair::before, #crosshair::after { content:''; position: absolute; background: rgba(255,255,255,0.8); left: 50%; top: 50%; transform: translate(-50%, -50%); }
+#crosshair::before { width: 2px; height: 16px; } #crosshair::after { width: 16px; height: 2px; }
+#hotbar { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; background: rgba(0,0,0,0.5); padding: 6px; border-radius: 12px; pointer-events: auto; }
+.slot { width: 44px; height: 44px; background: rgba(50,50,50,0.8); border: 2px solid #444; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 20px; position: relative; }
+.slot.active { border-color: #fff; background: rgba(100,100,100,0.8); transform: scale(1.1); box-shadow: 0 0 10px white; }
+.count { font-size: 10px; position: absolute; bottom: 2px; right: 2px; color: #fff; font-weight: bold; }
+#joystick-zone { position: absolute; bottom: 40px; left: 40px; width: 120px; height: 120px; pointer-events: auto; }
+#joystick-base { width: 100%; height: 100%; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; position: relative; }
+#joystick-stick { width: 50px; height: 50px; background: rgba(255,255,255,0.5); border-radius: 50%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+#jump-btn { position: absolute; bottom: 60px; right: 40px; width: 80px; height: 80px; background: rgba(255,255,255,0.2); border: 4px solid rgba(255,255,255,0.4); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 30px; color: #fff; pointer-events: auto; }
+#msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -150%); color: #ff5555; font-weight: bold; text-shadow: 1px 1px 0 #000; opacity: 0; transition: opacity 0.5s; font-size: 18px; text-align: center; width: 100%; }
+#touch-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+#start-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 999; color: #fff; }
+#start-screen.hidden { display: none; }
+h1 { color: #ffaa00; font-size: 24px; margin-bottom: 20px; }
+#seed-display { color: #888; font-size: 12px; margin-bottom: 20px; }
+#start-btn { padding: 15px 40px; font-size: 20px; background: #28a745; color: #fff; border: none; border-radius: 8px; }
+
+/* UIスタイル */
+#hp-bar { position: absolute; top: 15px; right: 15px; font-size: 24px; display: flex; gap: 2px; }
+#damage-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: red; opacity: 0; pointer-events: none; transition: opacity 0.1s; z-index: 50; }
+#menu-btn { position: absolute; top: 10px; left: 10px; width: 40px; height: 40px; background: rgba(0,0,0,0.5); border: 1px solid #fff; color: #fff; font-size: 20px; z-index: 101; pointer-events: auto; display:none; border-radius:4px; }
+
+/* セーブ画面 */
+#save-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; display: none; }
+#save-modal textarea { width: 85%; height: 60px; margin: 5px; font-size: 10px; word-break: break-all; background: #222; color: #fff; border: 1px solid #555; border-radius: 4px; padding: 5px; }
+#save-modal button { margin: 5px; padding: 10px 20px; font-size: 16px; border-radius: 5px; border: none; cursor: pointer; }
+.copy-btn { background: #007bff; color: white; width: 85%; font-weight: bold; }
+.load-btn { background: #28a745; color: white; }
+.close-btn { background: #dc3545; color: white; }
+.modal-title { font-size: 16px; color: #ffaa00; margin-top: 15px; width: 85%; text-align: left; }
+</style>
+</head>
+<body>
+
+<div id="damage-overlay"></div>
+
+<div id="start-screen">
+  <h1>V7.4 キーボード対応</h1>
+  <p>⌨️ WASDで移動・SPACEでジャンプ</p>
+  <p>🧟 リアルモブ & 📋 コピー機能</p>
+  <div id="seed-display"></div>
+  <button id="start-btn">スタート</button>
+</div>
+
+<div id="save-modal">
+    <h2>データ管理</h2>
+    <div class="modal-title">現在のデータ (保存用)</div>
+    <textarea id="export-area" readonly></textarea>
+    <button class="copy-btn" onclick="copySaveCode()">📋 タップしてコピー</button>
+    <div class="modal-title">続きから始める (ロード用)</div>
+    <textarea id="import-area" placeholder="ここにコードをペースト"></textarea>
+    <div>
+        <button class="load-btn" onclick="loadGameData()">ロード実行</button>
+        <button class="close-btn" onclick="closeModal()">閉じる</button>
+    </div>
+</div>
+
+<div id="ui-layer">
+  <button id="menu-btn">💾</button>
+  <div id="hp-bar">❤️❤️❤️❤️❤️</div>
+  <div id="crosshair"></div>
+  <div id="msg"></div>
+  <div id="hotbar"></div>
+  <div id="joystick-zone"><div id="joystick-base"><div id="joystick-stick"></div></div></div>
+  <div id="jump-btn">⬆️</div>
+</div>
+<div id="touch-layer"></div>
+
+<script type="module">
+import * as THREE from "https://unpkg.com/three@0.152.2/build/three.module.js";
+
+/* --- 設定 --- */
+const CHUNK_SIZE = 16;
+const RENDER_DISTANCE = 2; 
+const PLAYER_HEIGHT = 1.7;
+const PLAYER_RADIUS = 0.4;
+const WATER_LEVEL = 6;
+const MAX_MOBS = 10;
+const MAX_PLAYER_HEALTH = 10;
+
+// グローバル変数
+let playerHealth = MAX_PLAYER_HEALTH;
+let lastDamageTime = 0;
+const DAMAGE_COOLDOWN = 1000;
+let WORLD_SEED = Math.floor(Math.random() * 999999);
+document.getElementById('seed-display').innerText = "SEED: " + WORLD_SEED;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 10, 45);
+
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
+camera.rotation.order = 'YXZ';
+
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+document.body.appendChild(renderer.domElement);
+
+const createMat = (c) => new THREE.MeshLambertMaterial({ color: c });
+const materials = {
+  grass: createMat(0x5a9c3a), dirt: createMat(0x8b5a2b), stone: createMat(0x7a7a7a),
+  wood: createMat(0x654321), leaf: createMat(0x2d7a2d), sand: createMat(0xe6ddc5), 
+  water: createMat(0x22ccff), snow: createMat(0xffffff), ice: createMat(0xadd8e6),
+  brick: createMat(0xcc5500), plank: createMat(0xdaa520), cactus: createMat(0x006400),
+  meat: createMat(0xff5555),
+  zombieSkin: createMat(0x44aa44), zombieShirt: createMat(0x00aaaa), zombiePants: createMat(0x4422aa),
+  pigSkin: createMat(0xffaaaa), pigDark: createMat(0xcc8888)
+};
+materials.water.transparent = true; materials.water.opacity = 0.7;
+materials.leaf.transparent = true; materials.leaf.opacity = 0.9;
+
+const blockTypes = ['grass', 'dirt', 'stone', 'wood', 'leaf', 'sand', 'plank', 'brick', 'snow', 'cactus'];
+const inventory = { meat: 0 }; 
+blockTypes.forEach(t => inventory[t] = 0);
+let currentHandItem = 'grass'; 
+
+const activeMeshes = new Map();
+const savedWorld = new Map(); 
+const loadedChunks = new Set();
+const geo = new THREE.BoxGeometry(1, 1, 1);
+const dropGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3); 
+const drops = []; 
+
+const ambient = new THREE.AmbientLight(0xffffff, 0.6); scene.add(ambient);
+const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(50, 80, 50); scene.add(sun);
+
+/* --- HP & UI --- */
+function updateHPBar() {
+    const hpBar = document.getElementById('hp-bar');
+    let hearts = "";
+    const fullHearts = Math.floor(playerHealth / 2);
+    const halfHeart = playerHealth % 2;
+    const emptyHearts = 5 - fullHearts - halfHeart;
+    for(let i=0; i<fullHearts; i++) hearts += "❤️";
+    if(halfHeart) hearts += "💔";
+    for(let i=0; i<emptyHearts; i++) hearts += "🖤";
+    hpBar.textContent = hearts;
+}
+
+function takePlayerDamage(amount) {
+    if (Date.now() - lastDamageTime < DAMAGE_COOLDOWN) return;
+    playerHealth -= amount;
+    lastDamageTime = Date.now();
+    updateHPBar();
+    const overlay = document.getElementById('damage-overlay');
+    overlay.style.opacity = 0.5;
+    setTimeout(() => overlay.style.opacity = 0, 200);
+    camera.position.add(new THREE.Vector3(0, 0.5, 0));
+
+    if (playerHealth <= 0) {
+        showMsg("💀 GAME OVER");
+        playerHealth = MAX_PLAYER_HEALTH;
+        updateHPBar();
+        camera.position.set(0, 50, 0);
+        velY = 0;
+    }
+}
+
+function eatMeat() {
+    if (inventory.meat > 0 && playerHealth < MAX_PLAYER_HEALTH) {
+        inventory.meat--;
+        playerHealth = Math.min(playerHealth + 2, MAX_PLAYER_HEALTH);
+        updateHPBar();
+        updateUI();
+        showMsg("回復した！ (+2)");
+    } else {
+        showMsg(playerHealth >= MAX_PLAYER_HEALTH ? "お腹はいっぱいです" : "肉を持っていません");
+    }
+}
+
+/* --- リアルモブ --- */
+const mobs = [];
+class Mob {
+    constructor(x, y, z, type) {
+        this.type = type;
+        this.parts = {};
+        this.mesh = new THREE.Group();
+        this.mesh.position.set(x, y, z);
+        if (type === 'zombie') this.buildZombie(); else this.buildPig();
+        this.mesh.userData = { isMob: true, mob: this };
+        const hitBox = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.8, 0.6), new THREE.MeshBasicMaterial({visible:false}));
+        hitBox.position.y = 0.9; hitBox.userData = { isMob: true, mob: this };
+        this.mesh.add(hitBox);
+        scene.add(this.mesh);
+        this.vel = new THREE.Vector3(0, 0, 0);
+        this.onGround = false;
+        this.moveTimer = 0;
+        this.health = type === 'zombie' ? 4 : 3;
+        this.lastAttackTime = 0;
+        this.walkAnimOffset = Math.random() * 100;
+    }
+    buildZombie() {
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), materials.zombieSkin); head.position.y = 1.65; this.mesh.add(head);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.25), materials.zombieShirt); body.position.y = 1.05; this.mesh.add(body);
+        const armGeo = new THREE.BoxGeometry(0.2, 0.7, 0.2);
+        this.parts.armL = new THREE.Mesh(armGeo, materials.zombieShirt); this.parts.armL.position.set(-0.35, 1.15, -0.3); this.parts.armL.rotation.x = -Math.PI/2; this.mesh.add(this.parts.armL);
+        this.parts.armR = new THREE.Mesh(armGeo, materials.zombieShirt); this.parts.armR.position.set(0.35, 1.15, -0.3); this.parts.armR.rotation.x = -Math.PI/2; this.mesh.add(this.parts.armR);
+        const legGeo = new THREE.BoxGeometry(0.22, 0.7, 0.22);
+        this.parts.legL = new THREE.Mesh(legGeo, materials.zombiePants); this.parts.legL.position.set(-0.15, 0.35, 0); this.mesh.add(this.parts.legL);
+        this.parts.legR = new THREE.Mesh(legGeo, materials.zombiePants); this.parts.legR.position.set(0.15, 0.35, 0); this.mesh.add(this.parts.legR);
+    }
+    buildPig() {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.8), materials.pigSkin); body.position.y = 0.5; this.mesh.add(body);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), materials.pigSkin); head.position.set(0, 0.7, 0.5); this.mesh.add(head);
+        const nose = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.05), materials.pigDark); nose.position.set(0, 0.65, 0.72); this.mesh.add(nose);
+        const legGeo = new THREE.BoxGeometry(0.15, 0.3, 0.15);
+        this.parts.legFL = new THREE.Mesh(legGeo, materials.pigSkin); this.parts.legFL.position.set(-0.2, 0.15, 0.3); this.mesh.add(this.parts.legFL);
+        this.parts.legFR = new THREE.Mesh(legGeo, materials.pigSkin); this.parts.legFR.position.set(0.2, 0.15, 0.3); this.mesh.add(this.parts.legFR);
+        this.parts.legBL = new THREE.Mesh(legGeo, materials.pigSkin); this.parts.legBL.position.set(-0.2, 0.15, -0.3); this.mesh.add(this.parts.legBL);
+        this.parts.legBR = new THREE.Mesh(legGeo, materials.pigSkin); this.parts.legBR.position.set(0.2, 0.15, -0.3); this.mesh.add(this.parts.legBR);
+    }
+    animate() {
+        const time = Date.now() * 0.01 + this.walkAnimOffset;
+        const speed = Math.sqrt(this.vel.x**2 + this.vel.z**2);
+        if (speed > 0.001) {
+            const angle = Math.sin(time) * 0.5;
+            if (this.type === 'zombie') {
+                this.parts.legL.rotation.x = angle; this.parts.legR.rotation.x = -angle;
+                this.parts.armL.rotation.x = -1.5 + Math.sin(time * 0.5) * 0.1; this.parts.armR.rotation.x = -1.5 - Math.sin(time * 0.5) * 0.1;
+            } else {
+                this.parts.legFL.rotation.x = angle; this.parts.legBR.rotation.x = angle;
+                this.parts.legFR.rotation.x = -angle; this.parts.legBL.rotation.x = -angle;
+            }
+        } else {
+            if (this.type === 'zombie') { this.parts.legL.rotation.x = 0; this.parts.legR.rotation.x = 0; }
+            else { this.parts.legFL.rotation.x = 0; this.parts.legFR.rotation.x = 0; this.parts.legBL.rotation.x = 0; this.parts.legBR.rotation.x = 0; }
+        }
+    }
+    update() {
+        this.vel.y -= 0.015;
+        const dist = this.mesh.position.distanceTo(camera.position);
+        if (this.type === 'zombie') {
+            if (dist < 12) {
+                const dir = new THREE.Vector3().subVectors(camera.position, this.mesh.position).normalize();
+                this.vel.x = dir.x * 0.055; this.vel.z = dir.z * 0.055;
+                this.mesh.lookAt(camera.position.x, this.mesh.position.y, camera.position.z);
+                if (dist < 1.5 && Date.now() - this.lastAttackTime > 1500) { takePlayerDamage(2); this.lastAttackTime = Date.now(); }
+            } else { this.wander(); }
+        } else { this.wander(); }
+        this.move(this.vel.x, this.vel.z);
+        const nextY = this.mesh.position.y + this.vel.y;
+        if (this.vel.y < 0 && checkMobCollision(this.mesh.position.x, nextY, this.mesh.position.z)) {
+            this.vel.y = 0; this.mesh.position.y = Math.floor(nextY) + 1.0; this.onGround = true;
+        } else { this.mesh.position.y = nextY; this.onGround = false; }
+        this.animate();
+        if (dist > 60 || this.mesh.position.y < -10) this.remove();
+    }
+    wander() {
+        this.moveTimer--;
+        if (this.moveTimer <= 0) {
+            this.moveTimer = Math.random() * 100 + 50;
+            const angle = Math.random() * Math.PI * 2;
+            this.vel.x = Math.cos(angle) * 0.03; this.vel.z = Math.sin(angle) * 0.03;
+            this.mesh.rotation.y = -angle;
+        }
+        if (this.onGround && checkMobCollision(this.mesh.position.x + this.vel.x * 5, this.mesh.position.y, this.mesh.position.z + this.vel.z * 5)) this.vel.y = 0.25;
+    }
+    move(dx, dz) {
+        if (!checkMobCollision(this.mesh.position.x + dx, this.mesh.position.y + 0.5, this.mesh.position.z)) this.mesh.position.x += dx;
+        if (!checkMobCollision(this.mesh.position.x, this.mesh.position.y + 0.5, this.mesh.position.z + dz)) this.mesh.position.z += dz;
+    }
+    takeDamage() {
+        this.health--;
+        this.mesh.traverse((child) => { if (child.isMesh) { child.userData.orgColor = child.material.color.getHex(); child.material.color.setHex(0xff0000); }});
+        const dir = new THREE.Vector3().subVectors(this.mesh.position, camera.position).normalize();
+        this.mesh.position.add(dir.multiplyScalar(0.5)); this.vel.y = 0.2;
+        setTimeout(() => { if(this.mesh) { this.mesh.traverse((child) => { if (child.isMesh && child.userData.orgColor !== undefined) { child.material.color.setHex(child.userData.orgColor); }}); }}, 100);
+        if (this.health <= 0) { this.remove(); spawnDrop(this.mesh.position.x, this.mesh.position.y + 0.5, this.mesh.position.z, 'meat'); showMsg("倒した！"); }
+    }
+    remove() { scene.remove(this.mesh); const idx = mobs.indexOf(this); if (idx > -1) mobs.splice(idx, 1); }
+}
+
+function checkMobCollision(x, y, z) {
+    const t = getBlockAt(Math.round(x), Math.floor(y), Math.round(z));
+    return (t && t !== 'AIR' && t !== 'water');
+}
+
+function spawnRandomMob() {
+    if (mobs.length >= MAX_MOBS) return;
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 10 + Math.random() * 10;
+    const sx = Math.floor(camera.position.x + Math.cos(angle) * dist);
+    const sz = Math.floor(camera.position.z + Math.sin(angle) * dist);
+    let sy = 50;
+    for(let y=camera.position.y+10; y > 0; y--) { if (getBlockAt(sx, y, sz) !== 'AIR') { sy = y + 1; break; } }
+    mobs.push(new Mob(sx, sy, sz, Math.random() > 0.6 ? 'zombie' : 'pig'));
+}
+
+/* --- 地形 --- */
+function noise(x, z, scale, offset) {
+  const sx = (x + WORLD_SEED) * scale + offset; const sz = (z + WORLD_SEED) * scale + offset;
+  return Math.sin(sx) * Math.cos(sz) * 2 + Math.sin(sx * 0.5 + sz * 0.5);
+}
+function getTerrainHeight(x, z, biome) {
+    let scale = 0.03; let amp = 15; if(biome === 'DESERT') { scale = 0.02; amp = 8; }
+    let h1 = noise(x, z, scale, 0) * amp; let h2 = noise(x, z, 0.1, 100) * 2; let h3 = noise(x, z, 0.5, 200) * 0.5;
+    let total = 14 + h1 + h2 + h3; if(biome === 'SNOW') total += Math.abs(noise(x, z, 0.05, 500)) * 15;
+    return Math.floor(total);
+}
+function getBiome(x, z) { const t = noise(x, z, 0.015, 0); if(t > 1.0) return 'DESERT'; if(t < -1.0) return 'SNOW'; return 'PLAINS'; }
+function isCave(x, y, z) {
+    if (y < 2) return false;
+    const nx = x + WORLD_SEED; const nz = z + WORLD_SEED;
+    const n = Math.sin(nx*0.1) * Math.cos(y*0.15) * Math.sin(nz*0.1) * 2 + Math.sin(nx*0.3 + y*0.2 + nz*0.3);
+    return n > 1.2;
+}
+function getBlockAt(x, y, z) {
+  const key = `${x},${y},${z}`; if (savedWorld.has(key)) return savedWorld.get(key);
+  if (y === 0) return 'bedrock';
+  const biome = getBiome(x, z); const surfaceY = getTerrainHeight(x, z, biome);
+  if (y > surfaceY) {
+      if (y <= WATER_LEVEL) return 'water';
+      if (y === surfaceY + 1 && surfaceY >= WATER_LEVEL) {
+          const plantR = Math.abs(noise(x, z, 0.9, 999));
+          if (biome === 'DESERT' && plantR > 1.9) return 'cactus';
+          if (biome === 'PLAINS' && plantR > 1.8) return 'wood';
+          if (biome === 'SNOW' && plantR > 1.7) return 'wood';
+      }
+      if (y > surfaceY + 1) {
+          const plantR = Math.abs(noise(x, z, 0.9, 999));
+          if (biome === 'PLAINS' && plantR > 1.8) {
+              if (y === surfaceY + 2 || y === surfaceY + 3) return 'leaf';
+              if (y === surfaceY + 4 && (x+z)%2===0) return 'leaf';
+          }
+          if (biome === 'SNOW' && plantR > 1.7) {
+              if (y <= surfaceY + 4) return 'wood';
+              if (y === surfaceY + 3 || y === surfaceY + 4) return 'leaf';
+              if (y === surfaceY + 5) return 'leaf';
+          }
+      }
+      return "AIR";
+  }
+  if (y < surfaceY - 3 && isCave(x, y, z)) return "AIR";
+  if (y === surfaceY) {
+      if (y <= WATER_LEVEL + 1) return 'sand'; if (biome === 'DESERT') return 'sand'; if (biome === 'SNOW') return 'snow'; return 'grass';
+  }
+  if (y > surfaceY - 3) {
+      if (y <= WATER_LEVEL + 1) return 'sand'; if (biome === 'DESERT') return 'sand'; return 'dirt';
+  }
+  return 'stone';
+}
+function createMesh(x, y, z, type) {
+  const key = `${x},${y},${z}`; if (activeMeshes.has(key)) return;
+  const mat = materials[type] || materials.dirt;
+  const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x, y, z); mesh.userData = { x, y, z, type };
+  if(type === 'water') mesh.scale.set(0.9, 0.8, 0.9);
+  scene.add(mesh); activeMeshes.set(key, mesh);
+}
+function spawnDrop(x, y, z, type) {
+    const mat = materials[type] || materials.dirt;
+    const mesh = new THREE.Mesh(dropGeo, mat); mesh.position.set(x, y, z); mesh.userData = { type: type, floatY: y, floatOffset: Math.random() * 100 };
+    scene.add(mesh); drops.push(mesh);
+}
+function updateDrops() {
+    const pPos = camera.position;
+    for (let i = drops.length - 1; i >= 0; i--) {
+        const d = drops[i]; d.rotation.y += 0.05; d.position.y = d.userData.floatY + Math.sin((Date.now() / 200) + d.userData.floatOffset) * 0.1;
+        if (d.position.distanceTo(pPos) < 2.5) { 
+            if(!inventory[d.userData.type]) inventory[d.userData.type]=0; inventory[d.userData.type]++;
+            scene.remove(d); drops.splice(i, 1); updateUI(); showMsg(`${d.userData.type} GET!`);
+        }
+    }
+}
+function loadChunk(cx, cz) {
+  const startY = 60; const endY = 0;    
+  for (let x = cx * CHUNK_SIZE; x < (cx + 1) * CHUNK_SIZE; x++) {
+    for (let z = cz * CHUNK_SIZE; z < (cz + 1) * CHUNK_SIZE; z++) {
+      for (let y = startY; y >= endY; y--) { 
+        const type = getBlockAt(x, y, z);
+        if (type && type !== "AIR" && type !== "water") {
+          if (isVisible(x, y, z)) createMesh(x, y, z, type);
+        } else if (type === "water") { if(!activeMeshes.has(`${x},${y},${z}`)) createMesh(x, y, z, type); }
+      }
+    }
+  }
+}
+function isVisible(x, y, z) {
+  const dirs = [[0,1,0],[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]];
+  for(let d of dirs) {
+    const t = getBlockAt(x+d[0], y+d[1], z+d[2]);
+    if(t === "AIR" || t === "water" || (materials[t] && materials[t].transparent)) return true;
+  }
+  return false;
+}
+function unloadChunk(cx, cz) {
+  const minX = cx*CHUNK_SIZE, maxX=(cx+1)*CHUNK_SIZE, minZ=cz*CHUNK_SIZE, maxZ=(cz+1)*CHUNK_SIZE;
+  for (const [key, mesh] of activeMeshes) {
+    if (mesh.position.x>=minX && mesh.position.x<maxX && mesh.position.z>=minZ && mesh.position.z<maxZ) {
+      scene.remove(mesh); activeMeshes.delete(key);
+    }
+  }
+}
+function updateChunks() {
+  const px = Math.floor(camera.position.x / CHUNK_SIZE); const pz = Math.floor(camera.position.z / CHUNK_SIZE);
+  const needed = new Set();
+  for (let x = px - RENDER_DISTANCE; x <= px + RENDER_DISTANCE; x++) for (let z = pz - RENDER_DISTANCE; z <= pz + RENDER_DISTANCE; z++) needed.add(`${x},${z}`);
+  for (const key of needed) if (!loadedChunks.has(key)) { const [cx, cz] = key.split(',').map(Number); loadChunk(cx, cz); loadedChunks.add(key); }
+  for (const key of loadedChunks) if (!needed.has(key)) { const [cx, cz] = key.split(',').map(Number); unloadChunk(cx, cz); loadedChunks.delete(key); }
+}
+
+/* --- 操作 & 物理 --- */
+// ジョイスティック変数
+let joyFwd=0, joyRight=0;
+// キーボード変数
+const keys = { w:false, s:false, a:false, d:false };
+
+// キーボードイベントリスナー (iPad/PC)
+window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if(k==='w' || e.key==='ArrowUp') keys.w = true;
+    if(k==='s' || e.key==='ArrowDown') keys.s = true;
+    if(k==='a' || e.key==='ArrowLeft') keys.a = true;
+    if(k==='d' || e.key==='ArrowRight') keys.d = true;
+    if(e.code === 'Space') {
+        const inWater = getBlockAt(Math.round(camera.position.x), Math.round(camera.position.y-1), Math.round(camera.position.z)) === 'water';
+        if(onGround || inWater) { velY = 0.3; onGround=false; camera.position.y += 0.1; }
+    }
+});
+window.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    if(k==='w' || e.key==='ArrowUp') keys.w = false;
+    if(k==='s' || e.key==='ArrowDown') keys.s = false;
+    if(k==='a' || e.key==='ArrowLeft') keys.a = false;
+    if(k==='d' || e.key==='ArrowRight') keys.d = false;
+});
+
+let velY=0, onGround=false;
+const joyBase=document.getElementById("joystick-base"), joyStick=document.getElementById("joystick-stick");
+let joyId=null;
+
+joyBase.addEventListener("touchstart",e=>{e.preventDefault();joyId=e.changedTouches[0].identifier;updateJoy(e.changedTouches[0]);});
+joyBase.addEventListener("touchmove",e=>{e.preventDefault();for(const t of e.changedTouches)if(t.identifier===joyId)updateJoy(t);});
+const endJoy=e=>{for(const t of e.changedTouches)if(t.identifier===joyId){joyId=null;joyFwd=0;joyRight=0;joyStick.style.transform='translate(-50%,-50%)';}};
+joyBase.addEventListener("touchend",endJoy); joyBase.addEventListener("touchcancel",endJoy);
+function updateJoy(t){
+  const rect=joyBase.getBoundingClientRect(), maxD=rect.width/2;
+  let dx=t.clientX-(rect.left+maxD), dy=t.clientY-(rect.top+maxD), dist=Math.sqrt(dx*dx+dy*dy);
+  if(dist>maxD){dx*=maxD/dist;dy*=maxD/dist;}
+  joyStick.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
+  joyRight=dx/maxD; joyFwd=-dy/maxD;
+}
+
+function checkCollision(feetX, feetY, feetZ) {
+  const r = PLAYER_RADIUS;
+  const points = [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]];
+  for(let h = 0; h < PLAYER_HEIGHT; h += 0.8) { 
+    for(let p of points) {
+      const type = getBlockAt(Math.round(feetX + p[0]), Math.floor(feetY + h), Math.round(feetZ + p[1]));
+      if(type && type !== "AIR" && type !== "water") return true; 
+    }
+  }
+  if(getBlockAt(Math.round(feetX), Math.floor(feetY + PLAYER_HEIGHT), Math.round(feetZ)) !== "AIR") return true;
+  return false;
+}
+
+function physics() {
+  const feetY = camera.position.y - PLAYER_HEIGHT;
+  const inWater = getBlockAt(Math.round(camera.position.x), Math.round(camera.position.y-1.6), Math.round(camera.position.z)) === 'water';
+  
+  // 移動入力の合算 (ジョイスティック + キーボード)
+  let moveFwd = joyFwd;
+  let moveRight = joyRight;
+  if (keys.w) moveFwd += 1;
+  if (keys.s) moveFwd -= 1;
+  if (keys.d) moveRight += 1;
+  if (keys.a) moveRight -= 1;
+
+  // 速度制限 (-1 ~ 1)
+  moveFwd = Math.max(-1, Math.min(1, moveFwd));
+  moveRight = Math.max(-1, Math.min(1, moveRight));
+
+  if(moveFwd !== 0 || moveRight !== 0){
+    const d=new THREE.Vector3(); camera.getWorldDirection(d); d.y=0; d.normalize();
+    const r=new THREE.Vector3(-d.z,0,d.x);
+    const speed = inWater ? 0.08 : 0.15;
+    const vec = d.multiplyScalar(moveFwd).add(r.multiplyScalar(moveRight)).normalize().multiplyScalar(speed); // 斜め移動も一定速度に
+    if(!checkCollision(camera.position.x + vec.x, feetY, camera.position.z)) camera.position.x += vec.x;
+    if(!checkCollision(camera.position.x, feetY, camera.position.z + vec.z)) camera.position.z += vec.z;
+  }
+  
+  if (inWater) {
+      velY -= 0.005; if(velY < -0.05) velY = -0.05; 
+      if(moveFwd !== 0 || moveRight !== 0) velY += 0.01; 
+  } else { velY -= 0.015; }
+
+  const nextHeadY = camera.position.y + velY;
+  const nextFeetY = nextHeadY - PLAYER_HEIGHT;
+  if (velY < 0 && checkCollision(camera.position.x, nextFeetY, camera.position.z)) {
+    velY = 0; onGround = true; camera.position.y = Math.floor(nextFeetY) + 1.0 + PLAYER_HEIGHT;
+  } else { onGround = false; camera.position.y = nextHeadY; }
+  if(camera.position.y < -30) camera.position.set(0, 40, 0);
+}
+
+document.getElementById("jump-btn").addEventListener("touchstart", (e)=>{
+  e.preventDefault(); 
+  const inWater = getBlockAt(Math.round(camera.position.x), Math.round(camera.position.y-1), Math.round(camera.position.z)) === 'water';
+  if(onGround || inWater) { velY = 0.3; onGround=false; camera.position.y += 0.1; }
+});
+
+/* --- アクション --- */
+const raycaster = new THREE.Raycaster(); raycaster.far = 8;
+const touchLayer = document.getElementById("touch-layer");
+let lookId=null, lastLX=0, lastLY=0, touchStartT=0, isDragging=false;
+let longPressTimer = null;
+
+touchLayer.addEventListener("touchstart", e=>{
+  if(lookId!==null)return; e.preventDefault();
+  const t=e.changedTouches[0]; lookId=t.identifier; 
+  lastLX=t.clientX; lastLY=t.clientY; 
+  touchStartT=Date.now();
+  isDragging=false;
+  longPressTimer = setTimeout(() => { if(!isDragging && lookId===t.identifier) { act("break"); navigator.vibrate?.(50); } }, 500);
+});
+touchLayer.addEventListener("touchmove", e=>{
+  e.preventDefault();
+  for(const t of e.changedTouches) if(t.identifier===lookId){
+    const dx=t.clientX-lastLX, dy=t.clientY-lastLY;
+    if(Math.abs(dx)>2 || Math.abs(dy)>2) { isDragging=true; clearTimeout(longPressTimer); }
+    camera.rotation.y -= dx*0.005;
+    camera.rotation.x = Math.max(-1.5, Math.min(1.5, camera.rotation.x - dy*0.005));
+    lastLX=t.clientX; lastLY=t.clientY;
+  }
+});
+touchLayer.addEventListener("touchend", e=>{
+  for(const t of e.changedTouches) if(t.identifier===lookId){
+    clearTimeout(longPressTimer);
+    if(!isDragging && Date.now()-touchStartT < 300) { act("place"); }
+    lookId=null;
+  }
+});
+function act(mode) {
+  if (mode === 'place' && currentHandItem === 'meat') { eatMeat(); return; }
+  raycaster.setFromCamera({x:0, y:0}, camera);
+  const mobMeshes = []; mobs.forEach(m => mobMeshes.push(m.mesh));
+  const hits = raycaster.intersectObjects([...activeMeshes.values(), ...mobMeshes], true);
+  if(!hits.length) return;
+  const hit = hits[0];
+  let targetObj = hit.object;
+  while(targetObj.parent && !targetObj.userData.isMob) { targetObj = targetObj.parent; }
+  if (targetObj.userData.isMob) { targetObj.userData.mob.takeDamage(); return; }
+  const t = hit.object.userData; if (!t.type) return; 
+
+  if (mode === "break") {
+    savedWorld.set(`${t.x},${t.y},${t.z}`, "AIR");
+    scene.remove(hit.object); activeMeshes.delete(`${t.x},${t.y},${t.z}`);
+    spawnDrop(t.x, t.y, t.z, t.type); updateNeighbors(t.x, t.y, t.z);
+  } else if (mode === "place") {
+    const type = currentHandItem;
+    if (!inventory[type] || inventory[type] <= 0) { showMsg("在庫がありません！"); return; }
+    const n = hit.face.normal;
+    const nx = t.x + n.x, ny = t.y + n.y, nz = t.z + n.z;
+    if (Math.sqrt((nx-camera.position.x)**2 + (nz-camera.position.z)**2) < 0.8 && ny >= camera.position.y-PLAYER_HEIGHT && ny <= camera.position.y) return;
+    createMesh(nx, ny, nz, type);
+    savedWorld.set(`${nx},${ny},${nz}`, type); inventory[type]--; updateUI();
+  }
+}
+function updateNeighbors(x, y, z) {
+    [[0,1,0],[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]].forEach(d => {
+        const nx=x+d[0], ny=y+d[1], nz=z+d[2];
+        const nType = getBlockAt(nx,ny,nz);
+        if(!activeMeshes.has(`${nx},${ny},${nz}`) && nType!=="AIR" && nType!=="water") createMesh(nx,ny,nz,nType);
+    });
+}
+function showMsg(text) { const el = document.getElementById('msg'); el.textContent = text; el.style.opacity = 1; setTimeout(() => el.style.opacity = 0, 1000); }
+const hBar=document.getElementById("hotbar");
+function updateUI() {
+    hBar.innerHTML = "";
+    ['meat', ...blockTypes].forEach((t) => {
+        if(t !== 'meat' || inventory['meat'] > 0) {
+            let d = document.createElement("div"); d.className = "slot" + (currentHandItem === t ? " active" : "");
+            d.innerHTML = `<span>${t==='meat'?'🍖':getIcon(t)}</span><span class="count">${inventory[t]}</span>`;
+            d.ontouchstart = (e) => { e.preventDefault(); currentHandItem = t; updateUI(); };
+            hBar.appendChild(d);
+        }
+    });
+}
+function getIcon(type) { const icons = { grass:'🌱', dirt:'🟫', stone:'🗿', wood:'🪵', leaf:'🍃', sand:'🏜️', plank:'📦', brick:'🧱', snow:'❄️', cactus:'🌵' }; return icons[type] || '⬜'; }
+updateUI(); updateHPBar();
+
+/* --- セーブ/ロード --- */
+const menuBtn = document.getElementById("menu-btn");
+const saveModal = document.getElementById("save-modal");
+const exportArea = document.getElementById("export-area");
+const importArea = document.getElementById("import-area");
+menuBtn.onclick = () => {
+    saveModal.style.display = 'flex';
+    const data = { world: Array.from(savedWorld.entries()), inv: inventory, pos: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, rot: { x: camera.rotation.x, y: camera.rotation.y }, hp: playerHealth, seed: WORLD_SEED };
+    exportArea.value = btoa(JSON.stringify(data));
+};
+window.copySaveCode = () => {
+    exportArea.select(); exportArea.setSelectionRange(0, 99999);
+    navigator.clipboard.writeText(exportArea.value).then(() => { const btn = document.querySelector('.copy-btn'); const originalText = btn.innerText; btn.innerText = "✅ コピーしました！"; setTimeout(() => btn.innerText = originalText, 2000); });
+};
+window.closeModal = () => { saveModal.style.display = 'none'; };
+window.loadGameData = () => {
+    const str = importArea.value.trim(); if(!str) return;
+    try {
+        const data = JSON.parse(atob(str)); Object.assign(inventory, data.inv); camera.position.set(data.pos.x, data.pos.y, data.pos.z); camera.rotation.x = data.rot.x; camera.rotation.y = data.rot.y; playerHealth = data.hp || MAX_PLAYER_HEALTH;
+        if(data.seed) { WORLD_SEED = data.seed; document.getElementById('seed-display').innerText = "SEED: " + WORLD_SEED; }
+        updateHPBar(); savedWorld.clear(); data.world.forEach(([k, v]) => savedWorld.set(k, v)); loadedChunks.clear(); activeMeshes.forEach(m => scene.remove(m)); activeMeshes.clear(); updateUI(); closeModal(); showMsg("ロード完了！");
+    } catch(e) { alert("コードが無効です"); }
+};
+document.getElementById("start-btn").addEventListener("click", ()=>{
+  document.getElementById("start-screen").classList.add("hidden"); menuBtn.style.display = "block";
+  const checkY = Math.floor(camera.position.y); if(getBlockAt(0, checkY, 0) !== 'AIR') camera.position.y = 50;
+  animate();
+});
+function animate() {
+  requestAnimationFrame(animate); physics(); updateChunks(); updateDrops(); mobs.forEach(m => m.update());
+  if (Math.random() < 0.02) spawnRandomMob(); renderer.render(scene, camera);
+}
+window.addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+</script>
+</body>
+</html>
+
